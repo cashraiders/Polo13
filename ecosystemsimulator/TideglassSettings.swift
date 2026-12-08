@@ -6,12 +6,12 @@ enum TideglassPrivacy {
 
     static let sections = [
         (
-            "Data collection",
-            "Tideglass collects, transmits, and shares no personal or usage data. It uses no analytics, advertising, or tracking."
+            "Forecast server",
+            "When a forecast server is configured, comparisons send habitat conditions, feeding relationships, species traits, and population counts by age to that server. The forecast service uses them to calculate the two projections."
         ),
         (
             "Local storage",
-            "Your habitat, species, population history, profiles, scenarios, and saved experiments stay in the app’s local storage. If you export a file, it is written to the location you choose in Files. Tideglass operates offline and has no sign-in or server."
+            "Species names, notes, saved experiments, and population history are stored on your device. If you export a file, it is written to the location you choose in Files. You can select on-device forecasts in Settings."
         ),
         (
             "Deleting your data",
@@ -26,7 +26,7 @@ enum TideglassPrivacy {
 
 struct TideglassSettingsView: View {
     private enum Sheet: String, Identifiable {
-        case about, privacy
+        case about, privacy, server
 
         var id: Self { self }
     }
@@ -82,6 +82,8 @@ struct TideglassSettingsView: View {
                     }
                 }
                 settingsSection("Experiment") {
+                    row("Forecast Server", icon: "network") { sheet = .server }
+                    rowDivider
                     row("Restart Timeline", icon: "clock.arrow.circlepath") { confirm(.timeline) }
                     rowDivider
                     row("Start New Experiment", icon: "plus.square") { confirm(.fresh) }
@@ -108,8 +110,12 @@ struct TideglassSettingsView: View {
         .accessibilityIdentifier("tideglass-settings")
         .scrollIndicators(.hidden)
         .sheet(item: $sheet) { selection in
-            TideglassInfoSheet(isPrivacy: selection == .privacy)
-                .presentationBackground(TideglassPalette.background)
+            if selection == .server {
+                TideglassForecastServerSettings()
+            } else {
+                TideglassInfoSheet(isPrivacy: selection == .privacy)
+                    .presentationBackground(TideglassPalette.background)
+            }
         }
         .confirmationDialog(
             pendingReset?.title ?? "Replace experiment?",
@@ -187,6 +193,81 @@ struct TideglassSettingsView: View {
         .padding(.vertical, 4)
         .frame(minHeight: 48)
         .contentShape(Rectangle())
+    }
+}
+
+private struct TideglassForecastServerSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = TideglassBackendConfiguration.baseURL()?.absoluteString ?? ""
+    @State private var pendingURL: URL?
+    @State private var feedback: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("https://your-site.netlify.app", text: $address)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .disabled(pendingURL != nil)
+                        .accessibilityLabel("Server URL")
+                        .onChange(of: address) { _, _ in feedback = nil }
+                } header: {
+                    Text("Server URL")
+                } footer: {
+                    Text("Scenario and species comparisons send habitat settings, traits, feeding relationships, and population counts to this server.")
+                }
+                if let feedback {
+                    Text(feedback).foregroundStyle(TideglassPalette.coral)
+                }
+                Section {
+                    Button {
+                        guard let url = TideglassBackendConfiguration.validatedURL(address) else {
+                            feedback = "Enter the HTTPS address of your site, without a path."
+                            return
+                        }
+                        feedback = nil
+                        pendingURL = url
+                    } label: {
+                        if pendingURL != nil {
+                            HStack {
+                                ProgressView()
+                                Text("Connecting…")
+                            }
+                        } else {
+                            Text("Connect")
+                        }
+                    }
+                    .disabled(pendingURL != nil || address.isEmpty)
+                    Button("Use On-Device Forecasts") {
+                        TideglassBackendConfiguration.save(nil)
+                        dismiss()
+                    }
+                    .disabled(pendingURL != nil)
+                }
+            }
+            .navigationTitle("Forecast Server")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .task(id: pendingURL) {
+                guard let pendingURL else { return }
+                do {
+                    try await TideglassBackendConfiguration.checkConnection(to: pendingURL)
+                    try Task.checkCancellation()
+                    TideglassBackendConfiguration.save(pendingURL)
+                    dismiss()
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    feedback = "Couldn’t connect to a Tideglass forecast server. Check the address and try again."
+                    self.pendingURL = nil
+                }
+            }
+        }
     }
 }
 

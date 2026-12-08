@@ -88,11 +88,19 @@ nonisolated struct TideglassForecastSample: Identifiable, Sendable {
     let totalPopulation: Int
     let livingSpecies: Int
     let populations: [UUID: Int]
+
+    init(day: Int, populations: [UUID: Int]) {
+        self.day = day
+        self.populations = populations
+        totalPopulation = populations.values.reduce(0, +)
+        livingSpecies = populations.values.count { $0 > 0 }
+    }
 }
 
 nonisolated struct TideglassForecast: Sendable {
     let baseline: [TideglassForecastSample]
     let trial: [TideglassForecastSample]
+    let sourceDescription: String?
 }
 
 nonisolated enum TideglassForecastError: LocalizedError {
@@ -252,7 +260,8 @@ final class TideglassLab {
             throw TideglassForecastError.invalidDuration
         }
         return try await archive.projection(
-            days: days, conditions: conditions, speciesOverride: speciesOverride, populationOverride: populationOverride
+            days: days, conditions: conditions, speciesOverride: speciesOverride, populationOverride: populationOverride,
+            baseURL: TideglassBackendConfiguration.baseURL(defaults: defaults)
         )
     }
 
@@ -399,13 +408,7 @@ nonisolated private struct TideglassArchive: Codable, Sendable {
     }
 
     var forecastSample: TideglassForecastSample {
-        let counts = roundedPopulations
-        return TideglassForecastSample(
-            day: day,
-            totalPopulation: counts.values.reduce(0, +),
-            livingSpecies: counts.values.count { $0 > 0 },
-            populations: counts
-        )
+        TideglassForecastSample(day: day, populations: roundedPopulations)
     }
 
     var overview: TideglassRunOverview {
@@ -482,8 +485,10 @@ nonisolated private struct TideglassArchive: Codable, Sendable {
         days: Int,
         conditions: TideglassConditions?,
         speciesOverride: TideglassSpecies?,
-        populationOverride: Int?
+        populationOverride: Int?,
+        baseURL: URL?
     ) async throws -> TideglassForecast {
+        try Task.checkCancellation()
         var baseline = self
         var trial = self
         if let conditions { trial.conditions = conditions.bounded }
@@ -500,6 +505,31 @@ nonisolated private struct TideglassArchive: Codable, Sendable {
             throw TideglassForecastError.speciesUnavailable
         }
 
+        var sourceDescription: String?
+        if let baseURL {
+            do {
+                guard species.count <= TideglassForecastAPI.maximumSpecies else { throw TideglassForecastAPI.Failure.overLimit }
+                let result = try await TideglassForecastAPI.calculate(
+                    at: baseURL, days: days, baseline: baseline.forecastSnapshot, trial: trial.forecastSnapshot
+                )
+                return try TideglassForecast(
+                    baseline: baseline.samples(from: result.baseline, days: days),
+                    trial: trial.samples(from: result.trial, days: days),
+                    sourceDescription: "Calculated on the server."
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch TideglassForecastAPI.Failure.overLimit {
+                sourceDescription = "Calculated on this device. This forecast exceeds the server limit."
+            } catch TideglassForecastAPI.Failure.invalidResponse {
+                sourceDescription = "Calculated on this device. The server returned an invalid forecast."
+            } catch {
+                sourceDescription = "Calculated on this device. The forecast server was unavailable."
+            }
+        }
+
         var baseSamples = [baseline.forecastSample]
         var trialSamples = [trial.forecastSample]
         baseSamples.reserveCapacity(days + 1)
@@ -511,7 +541,26 @@ nonisolated private struct TideglassArchive: Codable, Sendable {
             baseSamples.append(baseline.forecastSample)
             trialSamples.append(trial.forecastSample)
         }
-        return TideglassForecast(baseline: baseSamples, trial: trialSamples)
+        return TideglassForecast(baseline: baseSamples, trial: trialSamples, sourceDescription: sourceDescription)
+    }
+
+    private var forecastSnapshot: TideglassForecastAPI.Snapshot {
+        TideglassForecastAPI.Snapshot(conditions: conditions, roster: species, cohorts: cohorts)
+    }
+
+    private func samples(from rows: [[Int]], days: Int) throws -> [TideglassForecastSample] {
+        let ids = species.map(\.id)
+        let initialCounts = roundedPopulations
+        guard rows.count == days + 1, rows.first == ids.map({ initialCounts[$0, default: 0] }) else {
+            throw TideglassForecastAPI.Failure.invalidResponse
+        }
+        return try rows.enumerated().map { offset, row in
+            try Task.checkCancellation()
+            guard row.count == ids.count, row.allSatisfy({ (0...Self.populationLimit).contains($0) }) else {
+                throw TideglassForecastAPI.Failure.invalidResponse
+            }
+            return TideglassForecastSample(day: day + offset, populations: Dictionary(uniqueKeysWithValues: zip(ids, row)))
+        }
     }
 
     mutating func recordDay() {

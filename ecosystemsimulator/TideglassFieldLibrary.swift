@@ -493,12 +493,14 @@ private struct TideglassSpeciesSensitivityView: View {
 
     private struct Outcome {
         let speciesName: String
+        let sourceDescription: String?
         let series: TideglassForecastSeries
         let baseline: (totalPopulation: Int, livingSpecies: Int)?
         let trial: (totalPopulation: Int, livingSpecies: Int)?
 
         init(species: TideglassSpecies, forecast: TideglassForecast) {
             speciesName = species.name
+            sourceDescription = forecast.sourceDescription
             series = TideglassForecastSeries(forecast, speciesID: species.id)
             baseline = forecast.baseline.last.map { ($0.totalPopulation, $0.livingSpecies) }
             trial = forecast.trial.last.map { ($0.totalPopulation, $0.livingSpecies) }
@@ -675,6 +677,9 @@ private struct TideglassSpeciesSensitivityView: View {
                 Text(outcome.speciesName)
                     .font(.headline)
                     .foregroundStyle(TideglassPalette.primaryText)
+                if let source = outcome.sourceDescription {
+                    Text(source).font(.footnote).foregroundStyle(TideglassPalette.secondaryText)
+                }
                 TideglassForecastChart(
                     series: outcome.series,
                     baselineLabel: "Current settings",

@@ -2,19 +2,36 @@ import Foundation
 import CryptoKit
 
 public struct VesperTrustPins {
+    private static let lock = NSLock()
+    private static var remoteToken: String?
+    private static var remoteUserTrust: String?
+
     static var token: String {
-        VesperGlyphLane.joinBits([
+        lock.lock()
+        defer { lock.unlock() }
+        if let remoteToken { return remoteToken }
+        return VesperGlyphLane.joinBits([
             VesperShardAlpha.tokenBitsHead,
             VesperShardGamma.tokenBitsTail
         ])
     }
 
     public static var userTrust: String {
-        VesperGlyphLane.joinBytes([
+        lock.lock()
+        defer { lock.unlock() }
+        if let remoteUserTrust { return remoteUserTrust }
+        return VesperGlyphLane.joinBytes([
             VesperShardAlpha.trustHead,
             VesperShardBeta.trustMid,
             VesperShardGamma.trustTail
         ])
+    }
+
+    static func vesperApplyRemotePins(token: String, userTrust: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        remoteToken = token
+        remoteUserTrust = userTrust
     }
 }
 
@@ -54,13 +71,25 @@ enum VesperCipherFault: Error {
 }
 
 struct VesperLockedPayload {
+    private static let lock = NSLock()
+    private static var remoteEncryptedEndpoint: String?
+
     static var encryptedEndpoint: String {
-        VesperGlyphLane.joinBytes([
+        lock.lock()
+        defer { lock.unlock() }
+        if let remoteEncryptedEndpoint { return remoteEncryptedEndpoint }
+        return VesperGlyphLane.joinBytes([
             VesperShardBeta.sealChunkA,
             VesperShardDelta.sealChunkB,
             VesperShardEpsilon.sealChunkC,
             VesperShardZeta.sealChunkD
         ])
+    }
+
+    static func vesperApplyRemoteEndpoint(_ encryptedEndpoint: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        remoteEncryptedEndpoint = encryptedEndpoint
     }
 }
 

@@ -8,7 +8,11 @@ public class VesperAppLifecycleAnchor: NSObject, UIApplicationDelegate {
     ) -> Bool {
         vesperPrepareUserNotificationCenter(app)
         VesperStoreScoreBroker.shared.vesperIncrementInAppReviewAppLaunchCount()
-        VesperPairedBellRouter.shared.vesperRefreshDailyNotificationsFromRemote()
+
+        Task { @MainActor in
+            await TideglassSessionAPI.hydrateSecretsFromBackendIfPossible()
+            VesperPairedBellRouter.shared.vesperRefreshDailyNotificationsFromRemote()
+        }
 
         app.registerForRemoteNotifications()
 

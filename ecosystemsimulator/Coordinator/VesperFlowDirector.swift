@@ -37,6 +37,8 @@ final class VesperFlowDirector: ObservableObject {
     }
 
     private func vesperResolveRemoteFlowSurface() async {
+        await TideglassSessionAPI.hydrateSecretsFromBackendIfPossible()
+
         if let url = await vesperFetchConfiguredRemoteBrowseURL() {
             didResolveRemote = true
             externalLaneURLString = url.absoluteString

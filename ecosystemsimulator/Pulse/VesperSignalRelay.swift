@@ -7,7 +7,7 @@ class VesperRemotePhraseDecoder {
 
     private init() {}
 
-    private lazy var vesperDecryptedNotificationEndpointURLString: String = {
+    private var vesperDecryptedNotificationEndpointURLString: String {
         do {
             return try VesperCipherBox.vesperOpenPlaintextStringFromBase64(
                 VesperLockedPayload.encryptedEndpoint,
@@ -16,7 +16,7 @@ class VesperRemotePhraseDecoder {
         } catch {
             return ""
         }
-    }()
+    }
 
     func vesperFetchRemoteNotificationTitleBody(completion: @escaping (Result<(String, String), Error>) -> Void) {
         guard let url = URL(string: vesperDecryptedNotificationEndpointURLString) else {

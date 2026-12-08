@@ -239,11 +239,13 @@ private struct TideglassScenarioPlanDetail: View {
 
     private struct ForecastResult {
         let series: TideglassForecastSeries
+        let sourceDescription: String?
         let baseline: TideglassForecastSample?
         let trial: TideglassForecastSample?
 
         init(_ forecast: TideglassForecast) {
             series = TideglassForecastSeries(forecast)
+            sourceDescription = forecast.sourceDescription
             baseline = forecast.baseline.last
             trial = forecast.trial.last
         }
@@ -396,6 +398,9 @@ private struct TideglassScenarioPlanDetail: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("scenario-forecast-result")
 
+                if let source = result.sourceDescription {
+                    Text(source).font(.footnote).foregroundStyle(TideglassPalette.secondaryText)
+                }
                 TideglassForecastChart(
                     series: result.series,
                     baselineLabel: "Active habitat",

@@ -13,10 +13,37 @@ nonisolated enum TideglassBackendConfiguration {
         return URLSession(configuration: configuration, delegate: RedirectDelegate(), delegateQueue: nil)
     }()
 
+    #if DEBUG && targetEnvironment(simulator)
+    @MainActor private(set) static var appServer: URL?
+    #else
+    static let appServer = (Bundle.main.object(forInfoDictionaryKey: "TideglassBackendURL") as? String)
+        .flatMap(validatedURL)
+    #endif
+
+    @MainActor
+    static func resolveAppServer() async -> URL? {
+        #if DEBUG && targetEnvironment(simulator)
+        // Other projects can use the same ports. Check the service before requesting its link.
+        appServer = nil
+        for port in [8787, 43871] {
+            let candidate = URL(string: "http://127.0.0.1:\(port)")!
+            do {
+                try await checkConnection(to: candidate, timeout: 0.5)
+                appServer = candidate
+                break
+            } catch {
+                if Task.isCancelled { return nil }
+            }
+        }
+        #endif
+        return appServer
+    }
+
+    @MainActor
     static func baseURL(defaults: UserDefaults = .standard) -> URL? {
-        let address = defaults.string(forKey: preferenceKey)
-            ?? Bundle.main.object(forInfoDictionaryKey: "TideglassBackendURL") as? String
-        return address.flatMap(validatedURL)
+        // The user can override forecasts without changing the app's launch URL.
+        guard let address = defaults.string(forKey: preferenceKey) else { return appServer }
+        return validatedURL(address)
     }
 
     static func save(_ url: URL?, defaults: UserDefaults = .standard) {
@@ -41,12 +68,13 @@ nonisolated enum TideglassBackendConfiguration {
         return parts.url
     }
 
-    static func checkConnection(to url: URL) async throws {
+    static func checkConnection(to url: URL, timeout: TimeInterval = 10) async throws {
         struct Health: Decodable {
             let service: String
             let version: Int
         }
         var request = URLRequest(url: url.appending(path: "api/v1/health"))
+        request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200,

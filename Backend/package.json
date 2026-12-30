@@ -1,0 +1,12 @@
+{
+  "name": "tideglass-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "node --check netlify/server/index.mjs && node --check lib/server.mjs && node --check lib/forecast.mjs",
+    "start": "node local.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

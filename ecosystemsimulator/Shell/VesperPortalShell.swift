@@ -19,53 +19,34 @@ public struct VesperPortalShell<Content: View, Loader: View>: View {
 
     public var body: some View {
         ZStack {
-            if viewModel.activeSurface == .vesperLocalLane {
+            switch viewModel.activeSurface {
+            case .vesperLocalLane:
                 content
-            } else if viewModel.activeSurface == .vesperExternalLane {
-                externalLaneChrome
-            } else if viewModel.activeSurface == .vesperWarmupLane {
-                loader
-                    .transition(.opacity)
+            case .vesperExternalLane(let url):
+                VesperViewportBridge(url: url, showLab: viewModel.showLab)
+                    .background(TideglassPalette.background.ignoresSafeArea())
+                    .overlay {
+                        if viewModel.isNetworkUnavailable {
+                            ContentUnavailableView("No internet connection", systemImage: "wifi.slash",
+                                                   description: Text("Check your connection and try again later."))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                                .padding()
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .preferredColorScheme(.dark)
+            case .vesperWarmupLane:
+                loader.transition(.opacity)
             }
         }
+        .task { await viewModel.resolveLaunch() }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: viewModel.activeSurface == .vesperWarmupLane)
         .onAppear(perform: vesperRefreshInAppReviewEligibilityIfNeeded)
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 vesperRefreshInAppReviewEligibilityIfNeeded()
             }
-        }
-    }
-
-    private var externalLaneChrome: some View {
-        VStack(spacing: 0) {
-            consentActionBar
-            externalLaneBody
-        }
-    }
-
-    @ViewBuilder
-    private var consentActionBar: some View {
-        if viewModel.isConsentVisible {
-            Button(VesperGlyphLane.fromBytes(VesperShardMu.agreeLabel)) {
-                withAnimation {
-                    viewModel.activeSurface = .vesperLocalLane
-                    vesperRefreshInAppReviewEligibilityIfNeeded()
-                }
-            }
-            .buttonStyle(TideglassCapsuleButton(prominent: true))
-            .frame(maxWidth: 520)
-            .padding(.horizontal, TideglassMetrics.gutter)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
-            .background(TideglassPalette.background)
-        }
-    }
-
-    @ViewBuilder
-    private var externalLaneBody: some View {
-        if let url = viewModel.externalLaneURLString {
-            VesperViewportBridge(url: url, viewModel: viewModel)
         }
     }
 

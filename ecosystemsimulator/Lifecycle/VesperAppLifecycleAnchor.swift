@@ -9,10 +9,13 @@ public class VesperAppLifecycleAnchor: NSObject, UIApplicationDelegate {
         vesperPrepareUserNotificationCenter(app)
         VesperStoreScoreBroker.shared.vesperIncrementInAppReviewAppLaunchCount()
 
+        #if !DEBUG || !targetEnvironment(simulator)
+        // The local backend has no production notification session.
         Task { @MainActor in
             await TideglassSessionAPI.hydrateSecretsFromBackendIfPossible()
             VesperPairedBellRouter.shared.vesperRefreshDailyNotificationsFromRemote()
         }
+        #endif
 
         app.registerForRemoteNotifications()
 
